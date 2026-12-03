@@ -48,9 +48,10 @@ def compose(self) -> ComposeResult:
 return value. Pass `id=`/`classes=` on the container itself; a container
 with no id cannot be styled per screen and cannot be asserted on.
 
-**A `Horizontal` does not divide its children for you.** Each child takes the
-full container width by default, so the second pane starts at column 80 and is
-off-screen (measured); `width: 1fr` per child is what makes the split.
+**A `Horizontal` does not divide its children for you.** A plain
+`Static`/`Label` child takes the full container width, so the second pane
+starts at column 80 and is off-screen (measured); `width: 1fr` per child is
+what makes the split.
 
 ## Grid
 
@@ -105,7 +106,7 @@ without a `Header`, 22.
 Screen        { background: $surface; color: $text; }
 #body         { height: 1fr; padding: 0 1; }
 #header       { text-style: bold; }
-#targets      { width: 100%; max-height: 12; }
+#targets      { max-height: 12; }
 #status       { height: auto; color: $text-muted; }
 ConfirmModal  { align: center middle; background: $background 60%; }
 #dialog       { width: 78; height: auto; max-height: 90%; padding: 1 2;
@@ -114,8 +115,14 @@ ConfirmModal  { align: center middle; background: $background 60%; }
 
 Measured behaviour worth knowing (8.2.8 defaults):
 
-- `OptionList` and `DataTable` are `height: auto` and **size to content**;
-  a list without `width: 100%` floats in the middle of the screen.
+- `OptionList` and `DataTable` are `height: auto` and **size to content in
+  height**; their width is already the pane's (an `OptionList` fills the
+  container: 80 cells at 80 columns, 76 of them content inside border and
+  padding), so no `width:` rule is needed. `max-height` is the rule that
+  matters.
+- An `OptionList` squeezed by a sibling in a `Horizontal` gets zero columns
+  and 8.2.8 raises `ValueError: range() arg 3 must not be zero`. Give the
+  panes widths (see above).
 - `OptionList` already has `border: tall $border-blurred` and
   `:focus { border: tall $border; }`, and its highlighted row is
   `text-style: bold` when focused. **Do not restyle a built-in's focus

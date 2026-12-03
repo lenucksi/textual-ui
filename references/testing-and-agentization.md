@@ -11,11 +11,17 @@ screen without a human.
 ```python
 import unittest
 
-from textual.app import App
+from textual.app import App, ComposeResult
 from textual.screen import Screen
 from textual.widgets import OptionList
+from textual.widgets.option_list import Option
 
-from myapp.screens.target import TargetScreen
+
+class TargetScreen(Screen[str | None]):
+    """The screen under test; defined here so this block runs as pasted."""
+
+    def compose(self) -> ComposeResult:
+        yield OptionList(Option("sda", id="sda"), Option("sdb", id="sdb"), id="targets")
 
 
 class OneScreenApp(App[None]):
@@ -31,7 +37,7 @@ class OneScreenApp(App[None]):
 
 class TargetScreenKeys(unittest.IsolatedAsyncioTestCase):
     async def test_arrows_move_the_highlight(self) -> None:
-        screen = TargetScreen(Selection())
+        screen = TargetScreen()
         async with OneScreenApp(screen).run_test(size=(80, 24)) as pilot:
             await pilot.pause()
             self.assertEqual(screen.query_one("#targets", OptionList).highlighted, 0)

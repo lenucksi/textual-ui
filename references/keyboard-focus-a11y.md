@@ -12,17 +12,19 @@ from textual.binding import Binding, BindingType
 from textual.screen import Screen
 
 
-class TargetScreen(Screen[Result]):        # Result: what this screen returns
+class TargetScreen(Screen[str | None]):     # the screen's result type
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("enter", "select", "Select", show=False),
-        Binding("question_mark", "app.show_help_panel", "Keys"),
+        Binding("question_mark", "app.toggle_help_panel", "Keys"),  # see below
         Binding("q", "app.quit", "Quit"),
         Binding("escape", "app.back", "Back"),
     ]
 ```
 
 `Binding(key, action, description="", show=True, key_display=None,
-priority=False, tooltip="", id=None, group=None)` — verified in 8.2.8.
+priority=False, tooltip="", id=None, system=False, group=None)` — verified in
+8.2.8. `system=True` marks the binding as a system one and removes it from
+the keys panel.
 
 - `show=False` hides the key from `Footer` but keeps it working. Use it for
   arrows, tab, and aliases; a footer of nine keys is a footer nobody reads.
@@ -39,10 +41,13 @@ priority=False, tooltip="", id=None, group=None)` — verified in 8.2.8.
 `check_action` is the correct way to make a binding conditional:
 
 ```python
-def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-    if action in ("quit", "back") and self.executing:
-        return None          # disabled, still visible, greyed in the footer
-    return True
+class TaskScreen(Screen[None]):
+    executing = False        # True while a writer is running
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action in ("quit", "back") and self.executing:
+            return None      # disabled, still visible, greyed in the footer
+        return True
 ```
 
 `True` = enabled and visible, `False` = disabled and hidden, `None` =
@@ -113,12 +118,25 @@ def on_mount(self) -> None:
 
 `action_show_help_panel` **mounts a `HelpPanel` widget into the current
 screen** (33% width, min 30 columns, right side). It is not a screen and it
-does not change `app.screen`. `action_hide_help_panel` unmounts it. Bind it to
-`question_mark`:
+does not change `app.screen`. `action_hide_help_panel` unmounts it.
+`action_show_help_panel` mounts it only when it is absent — it is not a
+toggle, so `?` bound to it opens the panel and can never close it (measured:
+a second `?` leaves exactly one panel). Give the app a two-line toggle
+instead of binding the raw action:
 
 ```python
-Binding("question_mark", "app.show_help_panel", "Keys")
+class KeysApp(App[None]):
+    BINDINGS = [Binding("question_mark", "toggle_help_panel", "Keys")]
+
+    def action_toggle_help_panel(self) -> None:
+        if self.screen.query(HelpPanel):
+            self.action_hide_help_panel()
+        else:
+            self.action_show_help_panel()
 ```
+
+`?` that opens a screen is a second navigation model; `?` that cannot close
+the panel is a dead key.
 
 The panel is generated from the focused widget's bindings plus the app's, so
 it cannot drift from the truth — as long as you put keys in `BINDINGS`
@@ -140,7 +158,7 @@ class TargetList(OptionList):
 def on_key(self, event: events.Key) -> None:
     if event.key == "y":
         event.stop()          # do not also let "y" reach anything else
-        self._decide("y")
+        self._decide("y")     # the screen's own handler
 ```
 
 `event.key` is the name (`"y"`, `"enter"`), `event.character` the printable

@@ -11,7 +11,7 @@ widget only when the interaction is genuinely new.
 | one choice from a short list, Enter = take it | `OptionList` | `OptionList.OptionSelected` |
 | one choice, but Enter means something else | `ListView` / `ListItem` | `ListView.Selected` |
 | a compact choice that folds away | `Select` | `Select.Changed` |
-| several choices | `SelectionList` | `SelectionList.Selected` |
+| several choices | `SelectionList` | `SelectionList.SelectedChanged` (and `OptionSelected` per option) |
 | a form with a few exclusive options | `RadioSet` / `RadioButton` | `RadioSet.Changed` |
 | one boolean | `Switch` (or `Checkbox`) | `Switch.Changed` / `Checkbox.Changed` |
 | rows of comparable fields | `DataTable` | `DataTable.RowSelected` |
@@ -29,38 +29,39 @@ page says not to use it directly. Use `self.notify(...)` instead.
 ## The two list widgets, precisely
 
 ```python
+from textual.app import ComposeResult
+from textual.screen import Screen
 from textual.widgets import OptionList
 from textual.widgets.option_list import Option
 
-def compose(self) -> ComposeResult:
-    yield OptionList(
-        Option("abort -- nothing is written", id="abort"),
-        Option("sda  1.0 GiB  (serial ...)", id="0"),
-        Option("sdb  0.5 GiB  (no identity)", id="1", disabled=True),
-        id="targets",
-    )
 
-def on_mount(self) -> None:
-    options = self.query_one("#targets", OptionList)
-    options.highlighted = 0      # the first entry is the safe default
-    options.focus()
+class TargetScreen(Screen[str | None]):
+    def compose(self) -> ComposeResult:
+        yield OptionList(
+            Option("abort: nothing is written", id="abort"),
+            Option("sda  1.0 GiB  (serial ...)", id="sda"),
+            Option("sdb  0.5 GiB  (no identity)", id="sdb", disabled=True),
+            id="targets",
+        )
 
-def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-    if event.option_id == "abort":
-        self.finish(Intent.QUIT, exit_code=1)
-        return
-    self._choose(int(event.option_index) - 1)
+    def on_mount(self) -> None:
+        options = self.query_one("#targets", OptionList)
+        options.highlighted = 1      # the first real entry, not the abort row
+        options.focus()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(None if event.option_id == "abort" else event.option_id)
 ```
 
 - `Option(id=...)` is a **string** id; the message carries `option`,
-  `option_id` and `option_index` (all verified in 8.2.8). Use `option_id`
-  for meaning and `option_index` only to index your own tuple — and never
-  assume they are the same number.
+  `option_id` and `option_index` (all verified in 8.2.8). `option_id` is the
+  answer you return; `option_index` is only a position and `option_id` is not
+  derived from it, so a filtered or sorted list cannot desynchronise them.
 - `disabled=True` keeps a row visible **and visible as refused**. Hiding it
   is how a user ends up wondering where their disk went.
-- `highlighted = 0` before `focus()` is how the safe default becomes the
-  default. An installer must not be one accidental Enter from the biggest
-  disk.
+- `highlighted` before `focus()` is how the safe default becomes the default:
+  index 1 is the first real disk here, index 0 the abort row. An installer
+  must not be one accidental Enter from the biggest disk.
 - `OptionList` shows a border and a bold cursor row by default; do not
   override them.
 
@@ -70,14 +71,32 @@ pairs.
 
 ## Data: rows that stay readable at 78 columns
 
+`Entry` below stands for whatever the core returns; the screen sees only
+these four fields.
+
 ```python
-table = self.query_one("#images", DataTable)
-table.cursor_type = "row"
-table.zebra_stripes = True
-table.add_columns("image", "class", "size")
-table.add_rows([(entry.name, entry.cls, f"{entry.size / 2**20:.1f} MiB")])
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Entry:
+    name: str
+    cls: str
+    size: int           # bytes
+    installable: bool
+
+
+def fill_images(table: DataTable, entries: tuple[Entry, ...]) -> None:
+    table.cursor_type = "row"
+    table.zebra_stripes = True
+    table.add_columns("image", "class", "size")
+    for entry in entries:
+        table.add_rows([(entry.name, entry.cls, f"{entry.size / 2**20:.1f} MiB")])
 ```
 
+- `DataTable` methods need a running app: `add_columns()` measures its headers
+  with the app's console, so fill the table from `on_mount` or later, not
+  before `run()`.
 - **Identity first, location second.** For a disk: model/serial/WWN, then
   `/dev/sdX`. A bus number is not an identity and must be labelled as such.
 - **One unit per column, fixed decimals.** `f"{size / 1024**3:.1f} GiB"`, not
@@ -120,10 +139,17 @@ def on_mount(self) -> None:
     self.run_worker(self._execute, thread=True, exclusive=True, exit_on_error=False)
     self.set_interval(1.0, self._tick)       # elapsed seconds, visibly alive
 
-def _execute(self) -> None:
-    ...
-    self.app.call_from_thread(self._done, execution)
+def _execute(self) -> None:                  # runs in a thread
+    try:
+        execution = self._run()              # your blocking call
+    except Exception as error:               # exit_on_error=False: render it
+        self.app.call_from_thread(self._failed, error)
+    else:
+        self.app.call_from_thread(self._done, execution)
 ```
+
+`_run`, `_tick`, `_done` and `_failed` are the screen's own methods; the
+worker calls one in a thread and the other two back on the UI thread.
 
 - `thread=True` for blocking work (subprocess, disk I/O). A coroutine that
   blocks would freeze the screen; a thread must marshal UI updates with

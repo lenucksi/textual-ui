@@ -9,13 +9,19 @@ true about the TUI stays true; the differences are the ones below.
 - `textual-serve` is a **separate package**. textual 8.2.8 has no `serve`
   console script.
 - `textual serve FILE:APP` comes from **textual-dev**, which drives
-  textual-serve. Options verified in `textual-dev`'s CLI:
+  textual-serve. Options verified in `textual-dev` 1.8.0's CLI:
   `-h/--host` (default `localhost`), `-p/--port` (default `8000`),
   `-t/--title` (default `"Textual App"`), `-u/--url` (public URL behind a
-  proxy), `--dev`.
+  proxy), `-c/--command` (treat the argument as a shell command rather than a
+  file or module), `--dev`.
 - The `Server` class is the library form:
   `Server(command, host="localhost", port=8000, title=None, public_url=None,
-  statics_path=None)`, then `.serve()`.
+  statics_path="./static", templates_path="./templates")`, then
+  `.serve(debug=False)`. Both path defaults are relative to the *textual-serve
+  package directory*, not to your working directory (measured: an argument of
+  `"my/static"` resolves inside `site-packages/textual_serve/`), which is how
+  the defaults find the files shipped with the package and why a custom
+  relative path lands somewhere unexpected.
 - Browsing to the URL opens a websocket. **For every websocket connection the
   server starts a new `AppService`, which starts a new app subprocess**
   (`create_subprocess_shell(command)`). Two tabs are two apps.
@@ -97,8 +103,8 @@ overwritten.
 
 ## Sources
 
-- <https://github.com/Textualize/textual-serve> (`Server(command, host, port, title, public_url, statics_path)`, default `localhost:8000`)
-- <https://github.com/Textualize/textual-serve/blob/main/src/textual_serve/server.py> (`/ws` handler, one `AppService` per websocket)
+- <https://github.com/Textualize/textual-serve> (`Server(command, host, port, title, public_url, statics_path, templates_path)`, default `localhost:8000`)
+- <https://github.com/Textualize/textual-serve/blob/main/src/textual_serve/server.py> (`/ws` handler, one `AppService` per websocket, `base_path` for the two path defaults)
 - <https://github.com/Textualize/textual-serve/blob/main/src/textual_serve/app_service.py> (child environment, `create_subprocess_shell`, forced `TEXTUAL_FPS=60`, `truecolor`, `COLUMNS`/`ROWS`)
 - <https://github.com/Textualize/textual-dev/blob/main/src/textual_dev/cli.py> (`textual serve` options and defaults)
 - <https://textual.textualize.io/guide/devtools/> (`textual run`, `textual console`)
