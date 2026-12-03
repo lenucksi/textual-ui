@@ -1,0 +1,14 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Screenshots produced by export_screenshot / save_screenshot
+*.svg
+screenshots/
+tmp/
+
+# Editor / OS
+.DS_Store
+*.swp
